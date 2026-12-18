@@ -1,0 +1,67 @@
+import { appendFile, mkdir } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
+import { budgetOptions } from '../../../lib/enquiry-options';
+import { enquiryServices, services } from '../../../lib/services';
+import { solutions } from '../../../lib/solutions';
+
+const enquiryFile = resolve(process.env.RK_ENQUIRY_FILE || '../work/rk-enquiries.ndjson');
+const serviceNames = new Set(enquiryServices.map(({ name }) => name));
+for (const { aliases } of services) {
+  for (const alias of aliases) {
+    if (alias.includes(' ')) serviceNames.add(alias);
+  }
+}
+const solutionTitles = new Map(solutions.map(({slug, title}) => [slug, title]));
+const maxBytes = 48000;
+
+function result(message, status) {
+  return Response.json({ message }, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+export async function POST(request) {
+  if (!request.headers.get('content-type')?.startsWith('application/x-www-form-urlencoded')) {
+    return result('Please use the enquiry form to send your message.', 415);
+  }
+
+  const reader = request.body?.getReader();
+  const chunks = [];
+  let length = 0;
+  if (reader) {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.length;
+      if (length > maxBytes) {
+        await reader.cancel();
+        return result('Please shorten the project description and try again.', 413);
+      }
+      chunks.push(value);
+    }
+  }
+
+  const fields = new URLSearchParams(Buffer.concat(chunks).toString('utf8'));
+  const name = fields.get('name')?.trim();
+  const email = fields.get('email')?.trim();
+  const service = fields.get('service');
+  const message = fields.get('message')?.trim();
+  const phone = fields.get('phone')?.trim() || '';
+  const budget = fields.get('budget') || '';
+  const solutionSlug = fields.get('solution') || '';
+  const solution = solutionTitles.get(solutionSlug);
+  if (!name || name.length > 100 || !email || email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+    || !serviceNames.has(service) || !message || message.length > 3000 || phone.length > 40
+    || (budget && !budgetOptions.includes(budget)) || (solutionSlug && !solution)) {
+    return result('Please check the enquiry details and try again.', 422);
+  }
+
+  try {
+    await mkdir(dirname(enquiryFile), { recursive: true });
+    const record = { receivedAt: new Date().toISOString(), name, email, phone, service, budget, message };
+    if (solution) record.solution = solution;
+    await appendFile(enquiryFile, JSON.stringify(record) + '\n', { mode: 0o600 });
+    return result('Thanks. Your enquiry has been received.', 201);
+  } catch (error) {
+    console.error('Could not save enquiry:', error.message);
+    return result('Could not save your enquiry. Please try again.', 500);
+  }
+}
