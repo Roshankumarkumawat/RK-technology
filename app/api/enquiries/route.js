@@ -1,8 +1,9 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { put } from '@vercel/blob';
+import { isSupportedCountry, parsePhoneNumberFromString } from 'libphonenumber-js/max';
 import nodemailer from 'nodemailer';
-import { budgetOptions, contactEmail } from '../../../lib/enquiry-options';
+import { budgetAmountPattern, budgetCurrencies, budgetOptions, contactEmail, customBudgetOption, defaultPhoneCountry } from '../../../lib/enquiry-options';
 import { enquiryServices, services } from '../../../lib/services';
 import { solutions } from '../../../lib/solutions';
 
@@ -15,9 +16,27 @@ for (const { aliases } of services) {
 }
 const solutionTitles = new Map(solutions.map(({slug, title}) => [slug, title]));
 const maxBytes = 48000;
+const budgetAmountFormat = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+const validBudgetAmount = new RegExp(`^${budgetAmountPattern}$`);
 
 function result(message, status) {
   return Response.json({ message }, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+function readBudget(fields) {
+  const selection = fields.get('budget') || '';
+  if (selection !== customBudgetOption) {
+    return !selection || budgetOptions.includes(selection) ? selection : undefined;
+  }
+
+  const amount = fields.get('budgetAmount')?.trim();
+  const amountValue = Number(amount?.replace(',', '.'));
+  const currency = fields.get('budgetCurrency');
+  if (!amount || !validBudgetAmount.test(amount) || amountValue <= 0 || !budgetCurrencies.includes(currency)) {
+    return undefined;
+  }
+
+  return `${currency} ${budgetAmountFormat.format(amountValue)}`;
 }
 
 async function sendEnquiryEmail(record) {
@@ -80,14 +99,30 @@ export async function POST(request) {
   const email = fields.get('email')?.trim();
   const service = fields.get('service');
   const message = fields.get('message')?.trim();
-  const phone = fields.get('phone')?.trim() || '';
-  const budget = fields.get('budget') || '';
+  const phoneInput = fields.get('phone')?.trim();
   const solutionSlug = fields.get('solution') || '';
   const solution = solutionTitles.get(solutionSlug);
   if (!name || name.length > 100 || !email || email.length > 160 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
-    || !serviceNames.has(service) || !message || message.length > 3000 || phone.length > 40
-    || (budget && !budgetOptions.includes(budget)) || (solutionSlug && !solution)) {
+    || !serviceNames.has(service) || !message || message.length > 3000 || (solutionSlug && !solution)) {
     return result('Please check the enquiry details and try again.', 422);
+  }
+
+  let phone = '';
+  if (phoneInput) {
+    const country = fields.get('phoneCountry') || defaultPhoneCountry;
+    if (phoneInput.length > 40 || !isSupportedCountry(country)) {
+      return result('Please enter a valid phone number and country code.', 422);
+    }
+    const parsedPhone = parsePhoneNumberFromString(phoneInput, { defaultCountry: country, extract: false });
+    if (!parsedPhone?.isValid()) {
+      return result('Please enter a valid phone number for the selected country, or include its country code with +.', 422);
+    }
+    phone = parsedPhone.ext ? `${parsedPhone.number} ext. ${parsedPhone.ext}` : parsedPhone.number;
+  }
+
+  const budget = readBudget(fields);
+  if (budget === undefined) {
+    return result('Please choose a budget range or enter a valid amount and currency.', 422);
   }
 
   const record = { receivedAt: new Date().toISOString(), name, email, phone, service, budget, message };
