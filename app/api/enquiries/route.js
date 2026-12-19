@@ -1,5 +1,6 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
+import { put } from '@vercel/blob';
 import { budgetOptions } from '../../../lib/enquiry-options';
 import { enquiryServices, services } from '../../../lib/services';
 import { solutions } from '../../../lib/solutions';
@@ -55,10 +56,21 @@ export async function POST(request) {
   }
 
   try {
-    await mkdir(dirname(enquiryFile), { recursive: true });
     const record = { receivedAt: new Date().toISOString(), name, email, phone, service, budget, message };
     if (solution) record.solution = solution;
-    await appendFile(enquiryFile, JSON.stringify(record) + '\n', { mode: 0o600 });
+    if (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) {
+      await put('enquiries/enquiry.json', JSON.stringify(record), {
+        access: 'private',
+        addRandomSuffix: true,
+        contentType: 'application/json'
+      });
+    } else if (process.env.VERCEL === '1') {
+      console.error('Enquiry storage is not configured.');
+      return result('The enquiry form is temporarily unavailable. Please contact us by email or WhatsApp.', 503);
+    } else {
+      await mkdir(dirname(enquiryFile), { recursive: true });
+      await appendFile(enquiryFile, JSON.stringify(record) + '\n', { mode: 0o600 });
+    }
     return result('Thanks. Your enquiry has been received.', 201);
   } catch (error) {
     console.error('Could not save enquiry:', error.message);

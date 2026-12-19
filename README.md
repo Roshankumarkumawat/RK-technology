@@ -28,7 +28,9 @@ After deployment, open `/sitemap.xml` on the live domain and submit it in Google
 
 ## Enquiries
 
-The app stores enquiries on the server in `../work/rk-enquiries.ndjson`, relative to the project root. Set `RK_ENQUIRY_FILE` to use a different writable file. The enquiry handler saves records to a file.
+On Vercel, connect a private Vercel Blob store to the project with `BLOB_READ_WRITE_TOKEN` or `BLOB_STORE_ID` with OIDC. Each submission is saved as a private JSON file under `enquiries/` in the store.
+
+When running on a server with a writable filesystem, the app stores enquiries in `../work/rk-enquiries.ndjson`, relative to the project root. Set `RK_ENQUIRY_FILE` to use a different writable file.
 
 ## Project structure
 
