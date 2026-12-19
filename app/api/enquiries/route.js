@@ -58,11 +58,13 @@ export async function POST(request) {
   try {
     const record = { receivedAt: new Date().toISOString(), name, email, phone, service, budget, message };
     if (solution) record.solution = solution;
-    if (process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID) {
+    const storeId = process.env.RK_ENQUIRY_BLOB_STORE_ID || process.env.BLOB_STORE_ID;
+    if (process.env.BLOB_READ_WRITE_TOKEN || storeId) {
       await put('enquiries/enquiry.json', JSON.stringify(record), {
         access: 'private',
         addRandomSuffix: true,
-        contentType: 'application/json'
+        contentType: 'application/json',
+        storeId
       });
     } else if (process.env.VERCEL === '1') {
       console.error('Enquiry storage is not configured.');
