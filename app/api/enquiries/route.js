@@ -1,7 +1,8 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { put } from '@vercel/blob';
-import { budgetOptions } from '../../../lib/enquiry-options';
+import nodemailer from 'nodemailer';
+import { budgetOptions, contactEmail } from '../../../lib/enquiry-options';
 import { enquiryServices, services } from '../../../lib/services';
 import { solutions } from '../../../lib/solutions';
 
@@ -17,6 +18,40 @@ const maxBytes = 48000;
 
 function result(message, status) {
   return Response.json({ message }, { status, headers: { 'Cache-Control': 'no-store' } });
+}
+
+async function sendEnquiryEmail(record) {
+  const password = process.env.RK_ENQUIRY_GMAIL_APP_PASSWORD?.replace(/\s/g, '');
+  if (!password) return;
+
+  const transport = nodemailer.createTransport({
+    service: 'gmail',
+    auth: { user: contactEmail, pass: password },
+    connectionTimeout: 5000,
+    greetingTimeout: 5000,
+    socketTimeout: 10000
+  });
+  const details = [
+    `Name: ${record.name}`,
+    `Email: ${record.email}`,
+    `Service: ${record.service}`,
+    record.phone && `Phone: ${record.phone}`,
+    record.budget && `Budget: ${record.budget}`,
+    record.solution && `Solution: ${record.solution}`,
+    `Received: ${record.receivedAt}`
+  ].filter(Boolean);
+
+  try {
+    await transport.sendMail({
+      from: { name: 'RK Technology Website', address: contactEmail },
+      to: contactEmail,
+      replyTo: { address: record.email },
+      subject: `New project enquiry — ${record.service}`,
+      text: `${details.join('\n')}\n\nProject details:\n${record.message}`
+    });
+  } catch (error) {
+    console.error('Enquiry was saved, but the email notification failed:', error.code || error.name);
+  }
 }
 
 export async function POST(request) {
@@ -55,9 +90,10 @@ export async function POST(request) {
     return result('Please check the enquiry details and try again.', 422);
   }
 
+  const record = { receivedAt: new Date().toISOString(), name, email, phone, service, budget, message };
+  if (solution) record.solution = solution;
+
   try {
-    const record = { receivedAt: new Date().toISOString(), name, email, phone, service, budget, message };
-    if (solution) record.solution = solution;
     const storeId = process.env.RK_ENQUIRY_BLOB_STORE_ID || process.env.BLOB_STORE_ID;
     if (process.env.BLOB_READ_WRITE_TOKEN || storeId) {
       await put('enquiries/enquiry.json', JSON.stringify(record), {
@@ -73,9 +109,11 @@ export async function POST(request) {
       await mkdir(dirname(enquiryFile), { recursive: true });
       await appendFile(enquiryFile, JSON.stringify(record) + '\n', { mode: 0o600 });
     }
-    return result('Thanks. Your enquiry has been received.', 201);
   } catch (error) {
     console.error('Could not save enquiry:', error.message);
     return result('Could not save your enquiry. Please try again.', 500);
   }
+
+  await sendEnquiryEmail(record);
+  return result('Thanks. Your enquiry has been received.', 201);
 }

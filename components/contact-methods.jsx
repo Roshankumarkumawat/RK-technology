@@ -1,11 +1,12 @@
-const email = 'roshankumawat2022@gmail.com';
+import { contactEmail } from '../lib/enquiry-options';
+
 const phone = '7357168894';
 const displayPhone = '+91 ' + phone;
 
 export const whatsappUrl = 'https://wa.me/91' + phone;
 
 const methods = [
-  ['email', 'Email', email, 'mailto:' + email],
+  ['email', 'Email', contactEmail, 'mailto:' + contactEmail],
   ['phone', 'Phone', displayPhone, 'tel:+91' + phone],
   ['whatsapp', 'WhatsApp', displayPhone, whatsappUrl]
 ];

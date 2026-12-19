@@ -32,6 +32,8 @@ On Vercel, connect a private Vercel Blob store with the `RK_ENQUIRY_BLOB` enviro
 
 When running on a server with a writable filesystem, the app stores enquiries in `../work/rk-enquiries.ndjson`, relative to the project root. Set `RK_ENQUIRY_FILE` to use a different writable file.
 
+To receive new enquiries by email, add `RK_ENQUIRY_GMAIL_APP_PASSWORD` as a sensitive production environment variable in Vercel and redeploy. Use a Google App Password for the site's contact Gmail account. The site sends each saved enquiry to that account and sets Reply-To to the visitor's email address. Enquiries remain in private storage if email delivery fails.
+
 ## Project structure
 
 - `app/` contains routes, styles and the enquiry API.
